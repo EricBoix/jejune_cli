@@ -119,6 +119,77 @@ class RuleTable:
         )
 
 
+def warn_when_the_image_is_older_than_the_document(
+    rule_component, local_documents: bool, local_pdf_to_markdown: bool
+) -> None:
+    """A warning only: the rules and the evidence are those of the image, as of its
+    build."""
+    stale_sources = rule_component.sources_newer_than_image(
+        local_documents, local_pdf_to_markdown
+    )
+    if stale_sources:
+        click.echo(
+            click.style(
+                "Warning: the converter image is older than "
+                + ", ".join(source.name for source in stale_sources)
+                + ": the result below may be out of date. "
+                "Run `jejune convert build` to rebuild it.",
+                fg="yellow",
+            ),
+            err=True,
+        )
+
+
+class RecommendationReport:
+    """What `jejune rule recommendation` shows: the evidence that the conversion of
+    the document gives about a rule, with the banner that says how far it goes."""
+
+    BANNER = (
+        "PARTIAL EVIDENCE: a clean result does not mean the conversion is right "
+        "(the count says what the rule would decide on the page breaks of this "
+        "document, not that the decisions are correct)."
+    )
+    STATUS_LABELS = {
+        "holds": "declared valid by the document",
+        "does_not_hold": "rejected by the document",
+        "unknown": "not declared by the document",
+    }
+
+    @classmethod
+    def lines(cls, evidence: dict, width: int = RuleTable.TABLE_WIDTH) -> list[str]:
+        status = (
+            "implicit (always true)"
+            if evidence["implicit"]
+            else cls.STATUS_LABELS[evidence["status"]]
+        )
+        lines = [f"{evidence['slug']}: {evidence['kind']} rule, {status}", ""]
+        if not evidence["evaluable"]:
+            lines += textwrap.wrap(
+                f"Not evaluable from a conversion: {evidence['reason']}.", width=width
+            )
+            return lines
+        lines += [
+            f"Page breaks examined  {evidence['page_breaks']}",
+            f"The rule applies to   {evidence['applies']}",
+            f"  supported           {evidence['supported']}",
+            f"  contradicted        {evidence['contradicted']}",
+        ]
+        for title, key in (
+            ("Contradicted", "contradicted_examples"),
+            ("Supported", "supported_examples"),
+        ):
+            if evidence[key]:
+                lines += ["", f"{title} (first {len(evidence[key])}):"]
+                for example in evidence[key]:
+                    lines.append(
+                        f"  pdf {example['head_page']['pdf']} -> "
+                        f"{example['tail_page']['pdf']}  [{example['verdict']}]"
+                    )
+                    lines.append(f"    ...{example['head_end']!r}")
+                    lines.append(f"    {example['tail_start']!r}...")
+        return lines
+
+
 @rule.command("list")
 @click.option(
     "--no-local-document",
@@ -149,21 +220,9 @@ def list_cmd(rule_component, no_local_document, local_pdf_to_markdown, as_json):
         entries = rule_component.rules(not no_local_document, local_pdf_to_markdown)
     except ValueError as error:
         raise click.ClickException(str(error)) from error
-    stale_sources = rule_component.sources_newer_than_image(
-        not no_local_document, local_pdf_to_markdown
+    warn_when_the_image_is_older_than_the_document(
+        rule_component, not no_local_document, local_pdf_to_markdown
     )
-    if stale_sources:
-        # A warning only: the rules are those the image holds, as of its build
-        click.echo(
-            click.style(
-                "Warning: the converter image is older than "
-                + ", ".join(source.name for source in stale_sources)
-                + ": the rules below may be out of date. "
-                "Run `jejune convert build` to rebuild it.",
-                fg="yellow",
-            ),
-            err=True,
-        )
     if as_json:
         click.echo(json.dumps(entries, indent=2))
         return
@@ -172,3 +231,54 @@ def list_cmd(rule_component, no_local_document, local_pdf_to_markdown, as_json):
     click.echo()
     click.echo(RuleTable.legend())
     click.echo(RuleTable.summary(entries))
+
+
+@rule.command("recommendation")
+@click.argument("slug")
+@click.option(
+    "--no-local-document",
+    is_flag=True,
+    default=False,
+    help="Ask the image built with the document cloned from GitHub "
+    "(`jejune convert build --no-local-document`).",
+)
+@click.option(
+    "--local-pdf-to-markdown",
+    is_flag=True,
+    default=False,
+    help="Ask the image built with the local pdf-to-markdown "
+    "(`jejune convert build --local-pdf-to-markdown`).",
+)
+@click.option(
+    "--json",
+    "as_json",
+    is_flag=True,
+    default=False,
+    help="Print the evidence as JSON, as the converter gives it.",
+)
+@click.pass_obj
+def recommendation_cmd(
+    rule_component, slug, no_local_document, local_pdf_to_markdown, as_json
+):
+    """Show what the conversion of the document says about the rule SLUG: on how
+    many page breaks it applies, how many support it and how many contradict it,
+    with examples. The document is converted to count them: it takes as long as a
+    conversion. The evidence is partial, which the output says."""
+    warn_when_the_image_is_older_than_the_document(
+        rule_component, not no_local_document, local_pdf_to_markdown
+    )
+    click.echo(f"Converting the document to examine {slug}...", err=True)
+    try:
+        evidence = rule_component.recommendation(
+            slug, not no_local_document, local_pdf_to_markdown
+        )
+    except ValueError as error:
+        raise click.ClickException(str(error)) from error
+    if as_json:
+        click.echo(json.dumps(evidence, indent=2))
+        return
+    for line in RecommendationReport.lines(evidence):
+        click.echo(line)
+    click.echo()
+    for line in textwrap.wrap(RecommendationReport.BANNER, width=RuleTable.TABLE_WIDTH):
+        click.echo(click.style(line, fg="yellow"))

@@ -51,12 +51,50 @@ ENTRIES = [
 ]
 
 
+EXAMPLE = {
+    "verdict": "continues",
+    "head_page": {"reader": 4, "pdf": 5},
+    "head_end": "The night ended.",
+    "tail_page": {"reader": 5, "pdf": 6},
+    "tail_start": "and then it began.",
+}
+EVIDENCE = {
+    "slug": "LowercaseTailContinues",
+    "kind": "merge",
+    "implicit": False,
+    "status": "holds",
+    "evaluable": True,
+    "page_breaks": 73,
+    "applies": 69,
+    "verdicts": {"continues": 69},
+    "supported": 68,
+    "contradicted": 1,
+    "supported_examples": [EXAMPLE],
+    "contradicted_examples": [EXAMPLE],
+}
+NOT_EVALUABLE = {
+    "slug": "HeadingIsOnItsPrintedPage",
+    "kind": "other",
+    "implicit": True,
+    "status": "holds",
+    "evaluable": False,
+    "reason": "an implicit rule always holds: there is nothing to recommend",
+}
+
+
 class RecordingRule:
     def __init__(self, entries=ENTRIES, error=None, stale_sources=()) -> None:
         self.entries = entries
         self.error = error
         self.stale_sources = list(stale_sources)
+        self.evidence = EVIDENCE
         self.asked = None
+
+    def recommendation(self, slug, local_documents=True, local_pdf_to_markdown=False):
+        self.asked = (slug, local_documents, local_pdf_to_markdown)
+        if self.error:
+            raise ValueError(self.error)
+        return self.evidence
 
     def sources_newer_than_image(
         self, local_documents=True, local_pdf_to_markdown=False
@@ -171,3 +209,68 @@ def test_an_image_older_than_the_document_gives_a_warning_and_the_rules():
 def test_an_up_to_date_image_gives_no_warning():
     result = CliRunner().invoke(click_group_rule.list_cmd, [], obj=RecordingRule())
     assert result.stderr == ""
+
+
+def recommend(rule_component, *arguments):
+    return CliRunner().invoke(
+        click_group_rule.recommendation_cmd,
+        list(arguments or ["LowercaseTailContinues"]),
+        obj=rule_component,
+    )
+
+
+def test_the_recommendation_counts_the_page_breaks_and_shows_the_examples():
+    result = recommend(RecordingRule())
+    assert result.exit_code == 0, result.output
+    assert "LowercaseTailContinues: merge rule, declared valid by the document" in (
+        result.stdout
+    )
+    assert "Page breaks examined  73" in result.stdout
+    assert "supported           68" in result.stdout
+    assert "contradicted        1" in result.stdout
+    assert "Contradicted (first 1):" in result.stdout
+    assert "pdf 5 -> 6  [continues]" in result.stdout
+    assert "'The night ended.'" in result.stdout
+
+
+def test_the_recommendation_says_that_the_evidence_is_partial():
+    assert "PARTIAL EVIDENCE" in recommend(RecordingRule()).stdout
+
+
+def test_a_rule_that_cannot_be_counted_says_why():
+    rule_component = RecordingRule()
+    rule_component.evidence = NOT_EVALUABLE
+    result = recommend(rule_component, "HeadingIsOnItsPrintedPage")
+    assert "implicit (always true)" in result.stdout
+    assert "Not evaluable from a conversion: an implicit rule always holds" in (
+        result.stdout
+    )
+    assert "Page breaks examined" not in result.stdout
+
+
+def test_the_recommendation_asks_for_the_slug_and_the_sources():
+    rule_component = RecordingRule()
+    recommend(
+        rule_component,
+        "SomeRule",
+        "--no-local-document",
+        "--local-pdf-to-markdown",
+    )
+    assert rule_component.asked == ("SomeRule", False, True)
+
+
+def test_the_recommendation_json_option_prints_the_evidence():
+    result = recommend(RecordingRule(), "LowercaseTailContinues", "--json")
+    assert json.loads(result.stdout) == EVIDENCE
+
+
+def test_the_recommendation_warns_when_the_image_is_older_than_the_document():
+    result = recommend(RecordingRule(stale_sources=[Path("main.py")]))
+    assert "older than main.py" in result.stderr
+    assert "result below may be out of date" in result.stderr
+
+
+def test_a_failure_of_the_recommendation_is_a_click_error():
+    result = recommend(RecordingRule(error="Unknown typographic rule 'X'."))
+    assert result.exit_code != 0
+    assert "Unknown typographic rule" in result.output

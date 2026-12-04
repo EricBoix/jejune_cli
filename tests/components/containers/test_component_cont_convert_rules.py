@@ -159,3 +159,64 @@ def test_an_image_docker_cannot_inspect_has_no_creation_time(monkeypatch):
 
     fake_run(monkeypatch, returncode=1)
     assert ConverterCommits.image_created("image") is None
+
+
+RECOMMENDATION = {
+    "slug": "LowercaseTailContinues",
+    "kind": "merge",
+    "implicit": False,
+    "status": "holds",
+    "evaluable": True,
+    "page_breaks": 73,
+    "applies": 69,
+    "supported": 69,
+    "contradicted": 0,
+}
+
+
+def test_the_recommendation_command_runs_the_image_with_the_rule_to_examine():
+    assert CompConvert.recommendation_arguments("image", "LowercaseTailContinues") == [
+        "docker",
+        "run",
+        "--rm",
+        "image",
+        "--rule-recommendation",
+        "LowercaseTailContinues",
+    ]
+
+
+def test_the_recommendation_is_read_from_the_json_of_the_converter(monkeypatch):
+    commands = fake_run(monkeypatch, stdout=json.dumps(RECOMMENDATION))
+    assert CompConvert.read_recommendation("image", "LowercaseTailContinues") == (
+        RECOMMENDATION
+    )
+    assert commands[0][0][-2:] == ["--rule-recommendation", "LowercaseTailContinues"]
+
+
+def test_a_converter_that_cannot_recommend_is_reported_with_its_message(monkeypatch):
+    fake_run(
+        monkeypatch,
+        returncode=1,
+        stderr="pdf_to_markdown.Errors.ConverterError: Unknown typographic rule 'X'.",
+    )
+    with pytest.raises(ValueError, match="could not give the recommendation") as error:
+        CompConvert.read_recommendation("image", "X")
+    assert "Unknown typographic rule 'X'" in str(error.value)
+
+
+def test_an_answer_that_is_no_json_is_no_recommendation(monkeypatch):
+    fake_run(monkeypatch, stdout="Converting...")
+    with pytest.raises(ValueError, match="did not answer with a recommendation"):
+        CompConvert.read_recommendation("image", "X")
+
+
+def test_only_the_exception_that_stopped_the_converter_is_shown(monkeypatch):
+    fake_run(
+        monkeypatch,
+        returncode=1,
+        stderr="Traceback (most recent call last):\n  File x\nConverterError: Unknown typographic rule 'X'.\n",
+    )
+    with pytest.raises(ValueError) as error:
+        CompConvert.read_recommendation("image", "X")
+    assert str(error.value).endswith("ConverterError: Unknown typographic rule 'X'.")
+    assert "Traceback" not in str(error.value)

@@ -29,22 +29,44 @@ class CompRule(BaseComp):
         convert command is."""
         return self._convert.is_relevant(cwd)
 
+    def _require_built_image(
+        self, local_documents: bool, local_pdf_to_markdown: bool
+    ) -> None:
+        """Raises a ValueError naming the build command when the converter image
+        of the selected sources is not built."""
+        if not self._convert.is_built(local_documents, local_pdf_to_markdown):
+            flags = (" --no-local-document" if not local_documents else "") + (
+                " --local-pdf-to-markdown" if local_pdf_to_markdown else ""
+            )
+            image = self._convert._image_tag(local_documents, local_pdf_to_markdown)
+            raise ValueError(
+                f"Docker image {image!r} is not built. "
+                f"Run `jejune convert build{flags}` first."
+            )
+
     def rules(
         self, local_documents: bool = True, local_pdf_to_markdown: bool = False
     ) -> list[dict]:
         """The rules of the document, as its converter image lists them (see
         CompConvert.read_rules). Raises a ValueError when the image is not built
         or cannot list them."""
-        if not self._convert.is_built(local_documents, local_pdf_to_markdown):
-            flags = (" --no-local-document" if not local_documents else "") + (
-                " --local-pdf-to-markdown" if local_pdf_to_markdown else ""
-            )
-            raise ValueError(
-                f"Docker image {self._convert._image_tag(local_documents, local_pdf_to_markdown)!r} "
-                f"is not built. Run `jejune convert build{flags}` first."
-            )
+        self._require_built_image(local_documents, local_pdf_to_markdown)
         return CompConvert.read_rules(
             self._convert._image_tag(local_documents, local_pdf_to_markdown)
+        )
+
+    def recommendation(
+        self,
+        slug: str,
+        local_documents: bool = True,
+        local_pdf_to_markdown: bool = False,
+    ) -> dict:
+        """What the conversion of the document says about the rule *slug* (see
+        CompConvert.read_recommendation). Raises a ValueError when the image is not
+        built or cannot give it."""
+        self._require_built_image(local_documents, local_pdf_to_markdown)
+        return CompConvert.read_recommendation(
+            self._convert._image_tag(local_documents, local_pdf_to_markdown), slug
         )
 
     def sources_newer_than_image(

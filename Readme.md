@@ -353,6 +353,7 @@ the document, so build it first).
 ```bash
 jejune rule list            # the typographic rules of the document and what it declares
 jejune rule list --json     # the same, as the converter lists them
+jejune rule recommendation SLUG   # what the conversion says about one rule
 ```
 
 For each rule: whether it holds (a green tick: declared by the document, or
@@ -364,6 +365,14 @@ rules are those of the image as it was built: when `Convert/` (its `*.py`
 files, `uv.lock` or `pyproject.toml`) changed since, the command warns that the
 image is older and the rules may be out of date (a warning only: the list is
 still printed).
+
+`jejune rule recommendation SLUG` converts the document (it takes as long as a
+conversion) and, for a rule that decides whether a page continues a paragraph,
+counts the page breaks it applies to, the ones that support it and the ones that
+contradict it, with examples. The other rules (implicit rules, rules folding
+characters, rules with a trap of their own) cannot be counted over the page
+breaks: the command says why. The evidence is partial, and the output says so.
+The same warning as `list` tells when the image is older than the document.
 
 ---
 

@@ -288,6 +288,47 @@ class CompConvert(ContComp):
                 f"rules: {result.stdout[:200]!r}"
             ) from error
 
+    @staticmethod
+    def _last_line(error_output: str, length: int = 400) -> str:
+        """The last line of what a failed converter wrote on its error output (the
+        exception that stopped it), cut to *length* characters."""
+        lines = error_output.strip().splitlines()
+        return lines[-1][:length] if lines else ""
+
+    @staticmethod
+    def recommendation_arguments(image: str, slug: str) -> list[str]:
+        """The `docker run` command that makes the converter *image* convert its
+        document and print (JSON) what the conversion says about the typographic
+        rule *slug*, instead of writing the markdown."""
+        return ["docker", "run", "--rm", image, "--rule-recommendation", slug]
+
+    @classmethod
+    def read_recommendation(cls, image: str, slug: str) -> dict:
+        """The evidence that the conversion of the document of the converter
+        *image* gives about the rule *slug*, as the converter prints it (see
+        pdf-to-markdown, RuleRecommendation). The conversion takes as long as a
+        conversion does. Raises a ValueError when the image cannot give it."""
+        result = subprocess.run(
+            cls.recommendation_arguments(image, slug),
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            raise ValueError(
+                f"The converter image {image!r} could not give the recommendation "
+                f"about {slug!r} (exit code {result.returncode}). If the option is "
+                f"unknown, its pdf-to-markdown is too old: bump the lock of the "
+                f"document and run `jejune convert build`.\n"
+                f"{cls._last_line(result.stderr)}"
+            )
+        try:
+            return json.loads(result.stdout)
+        except json.JSONDecodeError as error:
+            raise ValueError(
+                f"The converter image {image!r} did not answer with a recommendation: "
+                f"{result.stdout[:200]!r}"
+            ) from error
+
     def check(self) -> tuple[str, str]:
         if self.configuration.check()[0] != "ok":
             return "ok", ""
