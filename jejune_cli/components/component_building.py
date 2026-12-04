@@ -25,6 +25,7 @@ from jejune_cli.components.component_ecosystem import CompEcosystem
 from jejune_cli.components.component_git_access import CompGitAccess
 from jejune_cli.components.catalog.component_catalog import CompCatalog
 from jejune_cli.components.component_manifest import CompManifest
+from jejune_cli.components.component_rule import CompRule
 from jejune_cli.components.containers.component_cont_convert import CompConvert
 from jejune_cli.components.containers.component_cont_converters import CompConverters
 from jejune_cli.components.containers.component_cont_neo4j import CompNeo4j
@@ -119,6 +120,7 @@ def build_components(
         ecosystem=ecosystem,
         context=context,
     )
+    rule = CompRule(convert=convert)
     converters_comp = CompConverters(
         docker_daemon=docker_daemon,
         ecosystem=ecosystem,
@@ -164,6 +166,7 @@ def build_components(
         catalog_comp,
         manifest,
         convert,
+        rule,
         converters_comp,
         neo4j,
         oxigraph,

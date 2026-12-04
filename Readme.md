@@ -32,6 +32,7 @@ jejune llm               # manage the LLM inference server
 jejune llm-observability # manage the LLM observability backend
 jejune graph             # build and export the knowledge graph
 jejune convert           # convert documents via Docker
+jejune rule              # the typographic rules of the document
 
 # Catalog Curator  (inferred from catalog.yaml in a git repository with a jejune_catalog remote)
 jejune converters        # build and test the converter images across the catalog
@@ -343,6 +344,22 @@ the `DockerContext/` subdirectory exists.
 jejune convert build        # build the converter Docker image
 jejune convert run          # run the converter container
 ```
+
+### Rule commands
+
+`jejune rule` appears next to `jejune convert` (it asks the converter image of
+the document, so build it first).
+
+```bash
+jejune rule list            # the typographic rules of the document and what it declares
+jejune rule list --json     # the same, as the converter lists them
+```
+
+For each rule: whether it holds (a green tick: declared by the document, or
+implicit, hence always true), is rejected (a red cross) or is not declared (a
+dash), then its statement. The converter image must come from a pdf-to-markdown
+that knows the `--rules` option: bump the lock of the document and run
+`jejune convert build` if the command says it could not list the rules.
 
 ---
 

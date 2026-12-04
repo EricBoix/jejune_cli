@@ -1,5 +1,6 @@
 """convert containerized component."""
 
+import json
 import os
 import re
 import subprocess
@@ -232,6 +233,36 @@ class CompConvert(ContComp):
             capture_output=capture,
             text=capture,
         )
+
+    @staticmethod
+    def rules_arguments(image: str) -> list[str]:
+        """The `docker run` command that makes the converter *image* print the
+        typographic rules of its document (JSON), instead of converting."""
+        return ["docker", "run", "--rm", image, "--rules"]
+
+    @classmethod
+    def read_rules(cls, image: str) -> list[dict]:
+        """The typographic rules of the document of the converter *image*, as the
+        converter lists them (one dict per rule: slug, origin, kind, implicit,
+        status, statement). Raises a ValueError when the image cannot list them
+        (an image built from a pdf-to-markdown that does not know the option)."""
+        result = subprocess.run(
+            cls.rules_arguments(image), capture_output=True, text=True
+        )
+        if result.returncode != 0:
+            raise ValueError(
+                f"The converter image {image!r} could not list its rules (exit "
+                f"code {result.returncode}). Its pdf-to-markdown may be too old: "
+                f"bump the lock of the document and run `jejune convert build`.\n"
+                f"{result.stderr.strip()[-500:]}"
+            )
+        try:
+            return json.loads(result.stdout)
+        except json.JSONDecodeError as error:
+            raise ValueError(
+                f"The converter image {image!r} did not answer with a list of "
+                f"rules: {result.stdout[:200]!r}"
+            ) from error
 
     def check(self) -> tuple[str, str]:
         if self.configuration.check()[0] != "ok":

@@ -84,6 +84,7 @@ def wire_roles(registry: RoleRegistry) -> None:
                 "graph",
                 "neo4j-to-rdf-ttl",
                 "convert",
+                "rule",
                 "manifest",
             ),
             includes=("contributor",),

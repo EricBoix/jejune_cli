@@ -28,6 +28,7 @@ from jejune_cli.click.containers.click_cont_comp_graph import graph
 from jejune_cli.click.containers.click_cont_comp_convert import convert
 from jejune_cli.click.containers.click_cont_comp_converters import converters
 from jejune_cli.click.click_group_manifest import manifest
+from jejune_cli.click.click_group_rule import rule
 
 # Deployer component commands
 from jejune_cli.click.click_catalog import catalog_group
@@ -60,6 +61,7 @@ cli.add_command(llm_observability)
 cli.add_command(graph)
 cli.add_command(convert)
 cli.add_command(converters)
+cli.add_command(rule)
 cli.add_command(manifest)
 
 # Deployer component commands
