@@ -46,3 +46,15 @@ class CompRule(BaseComp):
         return CompConvert.read_rules(
             self._convert._image_tag(local_documents, local_pdf_to_markdown)
         )
+
+    def sources_newer_than_image(
+        self, local_documents: bool = True, local_pdf_to_markdown: bool = False
+    ) -> list[Path]:
+        """The files of the local document that changed since its converter image
+        was built: the rules listed by the image may be out of date. Empty for an
+        image that does not copy the local document (--no-local-document)."""
+        if not local_documents:
+            return []
+        return self._convert.sources_newer_than_image(
+            self._convert._image_tag(local_documents, local_pdf_to_markdown)
+        )

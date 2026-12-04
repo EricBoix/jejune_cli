@@ -11,6 +11,7 @@ from jejune_cli.core.component_containerized import ContComp
 from jejune_cli.core.configuration import Configuration
 from jejune_cli.core.configuration_entry import ConfigurationEntry
 from jejune_cli.core.containerized_context import ContainerizedContext
+from jejune_cli.components.containers.converter_commits import ConverterCommits
 from jejune_cli.components.containers.converter_image_name import ConverterImageName
 from jejune_cli.components.containers.converter_sources import (
     ConverterSource,
@@ -82,6 +83,29 @@ class CompConvert(ContComp):
             return False
         base = doc_dir.parent.parent if doc_dir.is_file() else doc_dir
         return (base / "Convert" / "main.py").is_file()
+
+    # What the converter image of a document is built from, in its Convert/ directory:
+    # a change of one of these files is not in an image built before it
+    CONVERTER_SOURCE_PATTERNS = ("*.py", "uv.lock", "pyproject.toml")
+
+    def sources_newer_than_image(self, image: str) -> list[Path]:
+        """The files of the local document that changed since *image* was built:
+        the converter it holds is out of date as for them. Empty when the document
+        has no local Convert/ directory, or when the image cannot be inspected."""
+        doc_dir = CompConvert._doc_dir()
+        if not doc_dir:
+            return []
+        base = doc_dir.parent.parent if doc_dir.is_file() else doc_dir
+        converter_directory = base / "Convert"
+        created = ConverterCommits.image_created(image)
+        if created is None or not converter_directory.is_dir():
+            return []
+        return sorted(
+            source
+            for pattern in self.CONVERTER_SOURCE_PATTERNS
+            for source in converter_directory.glob(pattern)
+            if source.stat().st_mtime > created.timestamp()
+        )
 
     # `git clone` options (some taking a value, e.g. `--depth 1`) precede the URL
     _GIT_CLONE_URL = re.compile(

@@ -359,7 +359,11 @@ For each rule: whether it holds (a green tick: declared by the document, or
 implicit, hence always true), is rejected (a red cross) or is not declared (a
 dash), then its statement. The converter image must come from a pdf-to-markdown
 that knows the `--rules` option: bump the lock of the document and run
-`jejune convert build` if the command says it could not list the rules.
+`jejune convert build` if the command says it could not list the rules. The
+rules are those of the image as it was built: when `Convert/` (its `*.py`
+files, `uv.lock` or `pyproject.toml`) changed since, the command warns that the
+image is older and the rules may be out of date (a warning only: the list is
+still printed).
 
 ---
 

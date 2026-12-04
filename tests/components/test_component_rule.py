@@ -26,6 +26,9 @@ class FakeConvert:
     def check(self):
         return ("ok", "") if self.built else ("error", "not built")
 
+    def sources_newer_than_image(self, image):
+        return [Path("Convert/main.py")]
+
 
 @pytest.fixture(autouse=True)
 def document_directory(monkeypatch, tmp_path):
@@ -60,3 +63,13 @@ def test_the_rules_are_those_of_the_image_of_the_selected_sources(monkeypatch):
 def test_an_image_that_is_not_built_is_reported_with_the_build_command():
     with pytest.raises(ValueError, match="jejune convert build --no-local-document"):
         CompRule(FakeConvert(built=False)).rules(local_documents=False)
+
+
+def test_the_sources_changed_since_the_build_are_those_of_the_convert_component():
+    assert [
+        source.name for source in CompRule(FakeConvert()).sources_newer_than_image()
+    ] == ["main.py"]
+
+
+def test_an_image_that_does_not_copy_the_local_document_is_never_stale():
+    assert CompRule(FakeConvert()).sources_newer_than_image(local_documents=False) == []

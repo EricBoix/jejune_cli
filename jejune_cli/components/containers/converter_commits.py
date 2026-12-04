@@ -10,6 +10,7 @@ Dockerfile is pinned to the labelled commit (build argument), otherwise a cached
 import json
 import re
 import subprocess
+from datetime import datetime
 from enum import Enum
 from pathlib import Path
 
@@ -182,6 +183,21 @@ class ConverterCommits:
         if inspected.returncode != 0:
             return {}
         return json.loads(inspected.stdout) or {}
+
+    @staticmethod
+    def image_created(image: str) -> datetime | None:
+        """When *image* was built (None when it cannot be inspected)."""
+        inspected = subprocess.run(
+            ["docker", "inspect", "--format", "{{.Created}}", image],
+            capture_output=True,
+            text=True,
+        )
+        if inspected.returncode != 0:
+            return None
+        try:
+            return datetime.fromisoformat(inspected.stdout.strip())
+        except ValueError:
+            return None
 
     @classmethod
     def compare(cls, image_commit: str, current_commit: str | None) -> ImageAlignment:
