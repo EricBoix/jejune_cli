@@ -33,7 +33,7 @@ ENTRIES = [
         "statement": "A complete head and a capital tail start a paragraph.",
     },
     {
-        "slug": "HeadingIsOnItsPrintedPage",
+        "slug": "LevelIsOnItsPrintedPage",
         "origin": "package",
         "kind": "other",
         "implicit": True,
@@ -73,7 +73,7 @@ EVIDENCE = {
     "contradicted_examples": [EXAMPLE],
 }
 NOT_EVALUABLE = {
-    "slug": "HeadingIsOnItsPrintedPage",
+    "slug": "LevelIsOnItsPrintedPage",
     "kind": "other",
     "implicit": True,
     "status": "holds",
@@ -126,7 +126,7 @@ def slug_lines(output):
 
 def test_the_status_is_an_icon_in_the_first_column():
     lines = slug_lines(invoke(RecordingRule()).output)
-    assert lines["HeadingIsOnItsPrintedPage"].startswith("✓✓  ")
+    assert lines["LevelIsOnItsPrintedPage"].startswith("✓✓  ")
     assert lines["LowercaseTailContinues"].startswith("✓   ")
     assert lines["DropCapIsRepaired"].startswith("✓   ")
     assert lines["UnpunctuatedHeadContinues"].startswith("✗   ")
@@ -138,7 +138,7 @@ def test_the_implicit_rules_come_first_then_those_that_hold_then_the_others():
     order = [
         output.index(slug)
         for slug in (
-            "HeadingIsOnItsPrintedPage",  # implicit
+            "LevelIsOnItsPrintedPage",  # implicit
             "DropCapIsRepaired",  # holds
             "LowercaseTailContinues",  # holds (alphabetical after DropCap)
             "UnpunctuatedHeadContinues",  # rejected
@@ -240,7 +240,7 @@ def test_the_recommendation_says_that_the_evidence_is_partial():
 def test_a_rule_that_cannot_be_counted_says_why():
     rule_component = RecordingRule()
     rule_component.evidence = NOT_EVALUABLE
-    result = recommend(rule_component, "HeadingIsOnItsPrintedPage")
+    result = recommend(rule_component, "LevelIsOnItsPrintedPage")
     assert "implicit (always true)" in result.stdout
     assert "Not evaluable from a conversion: an implicit rule always holds" in (
         result.stdout
