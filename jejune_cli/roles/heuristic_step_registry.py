@@ -21,6 +21,7 @@ class HeuristicStepRegistry:
         self._named_preconditions: dict[str, HeuristicCondition] = {}
         self._role_orderings: dict[str | None, dict[str, int]] = {}
         self._next_steps_settled: bool = False
+        self._next_steps_suppressed: bool = False
 
     @staticmethod
     @contextlib.contextmanager
@@ -164,6 +165,13 @@ class HeuristicStepRegistry:
         deliberately no way to undo this.
         """
         self._next_steps_settled = True
+        self._next_steps_suppressed = True
+
+    @property
+    def next_steps_suppressed(self) -> bool:
+        """suppress_next_steps() was called (e.g. by --no-next-steps): unlike
+        having printed them, which also settles them."""
+        return self._next_steps_suppressed
 
     def print_next_steps(
         self,

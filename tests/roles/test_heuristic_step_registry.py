@@ -31,6 +31,18 @@ class TestHeuristicStepRegistry:
         assert "Do the thing" in first_output
         assert second_output == ""
 
+    def test_next_steps_are_suppressed_only_when_asked_not_when_printed(
+        self, capsys: pytest.CaptureFixture
+    ) -> None:
+        registry = self.make_registry()
+        assert not registry.next_steps_suppressed
+
+        registry.print_next_steps()
+        assert not registry.next_steps_suppressed
+
+        registry.suppress_next_steps()
+        assert registry.next_steps_suppressed
+
     def test_suppress_next_steps_silences_print(
         self, capsys: pytest.CaptureFixture
     ) -> None:

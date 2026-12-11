@@ -95,3 +95,32 @@ def test_reinstall_failure_aborts_before_plugins(monkeypatch):
     result = CliRunner().invoke(update_cmd)
     assert result.exit_code != 0
     assert len(recorded_commands) == 1
+
+
+def _update_with_registry(monkeypatch, registry):
+    """Run `update` with an application holding *registry*; the commands run."""
+    _patch_direct_url(monkeypatch, json.dumps(GIT_DIRECT_URL))
+    recorded_commands = _record_runs(monkeypatch, [0, 0])
+    monkeypatch.setattr(click_update, "AppContext", SimpleNamespace)
+    application = SimpleNamespace(heuristic_step_registry=registry)
+    result = CliRunner().invoke(update_cmd, obj=application)
+    assert result.exit_code == 0, result.output
+    return recorded_commands[1]
+
+
+class FakeRegistry:
+    def __init__(self, next_steps_suppressed):
+        self.next_steps_suppressed = next_steps_suppressed
+
+    def suppress_next_steps(self):
+        self.next_steps_suppressed = True
+
+
+def test_plugin_install_is_told_not_to_print_next_steps_when_update_was(monkeypatch):
+    command = _update_with_registry(monkeypatch, FakeRegistry(True))
+    assert command == ["jejune", "--no-next-steps", "plugin-packages", "install"]
+
+
+def test_plugin_install_prints_next_steps_when_update_does(monkeypatch):
+    command = _update_with_registry(monkeypatch, FakeRegistry(False))
+    assert command == ["jejune", "plugin-packages", "install"]

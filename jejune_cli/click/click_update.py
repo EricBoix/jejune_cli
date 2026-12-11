@@ -56,9 +56,12 @@ class JejuneUpdater:
         if subprocess.run(command).returncode != 0:
             raise click.ClickException("Reinstalling the jejune tool failed.")
 
-    def install_plugin_packages(self) -> None:
-        # New process: the running one holds the replaced code and environment.
-        if subprocess.run(["jejune", "plugin-packages", "install"]).returncode != 0:
+    def install_plugin_packages(self, no_next_steps: bool = False) -> None:
+        # New process: the running one holds the replaced code and environment. It
+        # prints the next steps itself, unless it is told not to.
+        command = ["jejune", *(["--no-next-steps"] if no_next_steps else [])]
+        command += ["plugin-packages", "install"]
+        if subprocess.run(command).returncode != 0:
             raise click.ClickException("Installing the plugin packages failed.")
 
 
@@ -78,8 +81,10 @@ def update_cmd(ctx: click.Context, no_plugins: bool) -> None:
     updater = JejuneUpdater()
     updater.reinstall_tool()
     if not no_plugins:
-        updater.install_plugin_packages()
-        # The `jejune` subprocess already displayed the next steps.
         app = ctx.find_object(AppContext)
+        updater.install_plugin_packages(
+            app is not None and app.heuristic_step_registry.next_steps_suppressed
+        )
+        # The `jejune` subprocess already displayed the next steps.
         if app is not None:
             app.heuristic_step_registry.suppress_next_steps()
