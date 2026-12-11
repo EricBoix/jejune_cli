@@ -253,14 +253,16 @@ class CompEcosystem(ConfComp):
         """What `ecosystem status` shows (the *states* of the components and the
         *doc_repos* of the books), as plain data. *relations* tells, by book name,
         where its clone stands relative to its remote (ahead, behind...): `up_to_date`
-        alone cannot tell. No path of a token file ends up in it."""
+        alone cannot tell. Paths are absolute. No path of a token file ends up in it."""
         repositories = [
             {
                 "name": state.name,
                 "kind": "component",
                 "location": state.location.tier,
                 "path": (
-                    str(state.location.local_path) if state.location.is_local else None
+                    str(state.location.local_path.resolve())
+                    if state.location.is_local
+                    else None
                 ),
                 "commit": state.commit,
                 "dirty": (state.commit or "").endswith(ConverterCommits.DIRTY_SUFFIX),
@@ -276,7 +278,7 @@ class CompEcosystem(ConfComp):
                     "name": name,
                     "kind": "book",
                     "location": tier,
-                    "path": path_str,
+                    "path": str(Path(path_str).resolve()),
                     "commit": commit,
                     "dirty": (commit or "").endswith(ConverterCommits.DIRTY_SUFFIX),
                     "up_to_date": self.repo_up_to_date(
@@ -286,7 +288,7 @@ class CompEcosystem(ConfComp):
                 }
             )
         return {
-            "root_dir": str(root_dir) if root_dir else None,
+            "root_dir": str(root_dir.resolve()) if root_dir else None,
             "repositories": repositories,
         }
 
