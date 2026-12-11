@@ -144,8 +144,23 @@ class _RootClickGroup(click.Group):
                     formatter.write_dl(rows)
 
 
+def _suppress_next_steps_callback(
+    ctx: click.Context, _param: click.Parameter, value: bool
+) -> None:
+    if value:
+        ctx.obj.heuristic_step_registry.suppress_next_steps()
+
+
 @click.group(cls=_RootClickGroup)
 @version_option
+@click.option(
+    "--no-next-steps",
+    is_flag=True,
+    default=False,
+    expose_value=False,
+    callback=_suppress_next_steps_callback,
+    help="Do not print suggested next steps after the command.",
+)
 def cli():
     """jejune — jejuneness workflow CLI.
 
