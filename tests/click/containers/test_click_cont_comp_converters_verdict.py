@@ -18,11 +18,18 @@ class FakeApplication:
     def __init__(self, tmp_path, root_dir, outcomes, sync_status="up-to-date"):
         self.tests_run = []
         self.synced = []
+        self.unshallowed = []
         self.snapshot_relations = None
         names = list(outcomes)
         selection = SimpleNamespace(
             documents=[
-                {"name": name, "url": f"https://example.org/{name}"} for name in names
+                {
+                    "name": name,
+                    "url": f"https://example.org/{name}",
+                    "public": False,
+                    "token_file": f"{name}.access_keys",
+                }
+                for name in names
             ],
             directories=SimpleNamespace(root_dir=root_dir, tmp_dir=tmp_path / "tmp"),
         )
@@ -64,7 +71,9 @@ class FakeApplication:
                     tier="root", local_path=tmp_path / name
                 ),
                 resolve_dirs=lambda: SimpleNamespace(tmp_dir=tmp_path / "tmp"),
-                unshallow=lambda path: None,
+                unshallow=lambda path, token_file=None: self.unshallowed.append(
+                    (path.name, token_file)
+                ),
                 repository_states=lambda components, directories: [],
                 discover_doc_repos=lambda directories: [],
                 snapshot=snapshot,
@@ -230,3 +239,17 @@ def test_validate_refuses_when_the_root_dir_is_unset(tmp_path):
     written = json.loads(json_file.read_text())
     assert written["preconditions"][0]["kind"] == ConverterGate.ROOT_DIR_UNSET
     assert written["ecosystem"]["root_dir"] is None
+
+
+def test_validate_fetches_the_history_of_a_private_book_with_its_access_key(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(
+        RepositoryRelation, "between", lambda work, remote: RepositoryRelation.IN_SYNC
+    )
+    application = FakeApplication(
+        tmp_path, tmp_path, {"jejune_doc_A": ("unchanged", "tests passed", "")}
+    )
+    result = invoke(click_cont_comp_converters.converters_validate, application)
+    assert result.exit_code == 0, result.output
+    assert application.unshallowed == [("jejune_doc_A", "jejune_doc_A.access_keys")]

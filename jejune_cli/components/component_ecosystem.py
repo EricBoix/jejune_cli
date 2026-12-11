@@ -309,9 +309,10 @@ class CompEcosystem(ConfComp):
         sha = completed.stdout.strip().split("\t")[0]
         return True, sha[: self.SHORT_SHA_LENGTH] or None
 
-    def unshallow(self, repo_path: Path) -> None:
+    def unshallow(self, repo_path: Path, token_file: Path | str | None = None) -> None:
         """Fetch the whole history of a shallow clone (nothing to do for a complete
-        one): git derived values, e.g. a commit count, need it."""
+        one): git derived values, e.g. a commit count, need it. *token_file* is the
+        access key of a private repository (see CatalogFile.token_files)."""
         shallow = subprocess.run(
             ["git", "-C", str(repo_path), "rev-parse", "--is-shallow-repository"],
             capture_output=True,
@@ -324,6 +325,7 @@ class CompEcosystem(ConfComp):
             self._git_access.run_git(
                 ["-C", str(repo_path), "fetch", "--unshallow"],
                 self._git_access.origin_url(repo_path),
+                token_file,
                 check=True,
                 capture_output=True,
                 text=True,

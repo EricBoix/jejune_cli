@@ -87,7 +87,8 @@ class ConverterGate:
         if work_location.tier != "root":
             return
         tmp_clone = self._ecosystem.resolve_dirs().tmp_dir / entry.name
-        self._ecosystem.unshallow(tmp_clone)
+        # The entry holds the access key of a private book once sync_tmp_clone ran
+        self._ecosystem.unshallow(tmp_clone, entry.effective_token_file)
         relation = RepositoryRelation.between(work_location.local_path, tmp_clone)
         result.relations[entry.name] = relation
         if relation == RepositoryRelation.BEHIND:
