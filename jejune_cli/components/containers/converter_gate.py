@@ -1,0 +1,99 @@
+"""What `converters validate` checks in the ecosystem before it builds anything."""
+
+from dataclasses import dataclass, field
+
+from jejune_cli.components.catalog.component_catalog_document import CatalogDocument
+from jejune_cli.components.containers.repository_relation import RepositoryRelation
+
+
+@dataclass
+class GateResult:
+    """The findings of the gate (`refusal` tells which ones stop the validation) and,
+    by book name, where the clone of the user stands relative to its remote."""
+
+    findings: list[dict] = field(default_factory=list)
+    relations: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def refused(self) -> bool:
+        return any(finding["refusal"] for finding in self.findings)
+
+    def add(
+        self, kind: str, repository: str | None, detail: str, refusal: bool
+    ) -> None:
+        self.findings.append(
+            {
+                "kind": kind,
+                "repository": repository,
+                "detail": detail,
+                "refusal": refusal,
+            }
+        )
+
+
+class ConverterGate:
+    """The books of a selection are tested where the user works on them
+    (JEJUNE_ROOT_DIR, never written here), else in .jejune/tmp (managed: cloned
+    when missing, aligned on the remote HEAD otherwise).
+
+    A book of JEJUNE_ROOT_DIR strictly behind its remote refuses the validation;
+    ahead, diverged and dirty are valid situations, only recorded."""
+
+    ROOT_DIR_UNSET = "root_dir_unset"
+    SYNC_FAILED = "sync_failed"
+    CLONED = "cloned"
+    REALIGNED = "realigned"
+    BEHIND = "behind"
+    MALFORMED_ENTRY = "malformed_entry"
+
+    def __init__(self, ecosystem, updater) -> None:
+        self._ecosystem = ecosystem
+        self._updater = updater
+
+    def check(self, selection) -> GateResult:
+        result = GateResult()
+        directories = selection.directories
+        if directories.root_dir is None:
+            result.add(
+                self.ROOT_DIR_UNSET,
+                None,
+                "JEJUNE_ROOT_DIR is not set: nothing to validate there",
+                True,
+            )
+            return result
+        for mapping in selection.documents:
+            entry = CatalogDocument.from_mapping(mapping)
+            if entry is None:
+                result.add(
+                    self.MALFORMED_ENTRY,
+                    None,
+                    f"catalog entry without a `name` or a `url`: {mapping!r}",
+                    True,
+                )
+                continue
+            self.check_book(entry, directories, result)
+        return result
+
+    def check_book(self, entry, directories, result: GateResult) -> None:
+        work_location = self._ecosystem.locate(entry.name, directories)
+        outcome = self._updater.sync_tmp_clone(entry, directories)
+        if outcome.status == "failed":
+            result.add(self.SYNC_FAILED, entry.name, outcome.message, True)
+            return
+        if outcome.status == "cloned":
+            result.add(self.CLONED, entry.name, "cloned in .jejune/tmp", False)
+        elif outcome.status == "updated":
+            result.add(self.REALIGNED, entry.name, "aligned on the remote HEAD", False)
+        if work_location.tier != "root":
+            return
+        tmp_clone = self._ecosystem.resolve_dirs().tmp_dir / entry.name
+        self._ecosystem.unshallow(tmp_clone)
+        relation = RepositoryRelation.between(work_location.local_path, tmp_clone)
+        result.relations[entry.name] = relation
+        if relation == RepositoryRelation.BEHIND:
+            result.add(
+                self.BEHIND,
+                entry.name,
+                "behind its remote: pull it in JEJUNE_ROOT_DIR, then validate again",
+                True,
+            )

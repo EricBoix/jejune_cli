@@ -73,6 +73,29 @@ images built with those sources, building first (with the same flags) those that
 exist yet. Its report shows which sources each image was built with; without any flag it
 tests the default images (`document: git, pdf-to-markdown: locked`).
 
+`jejune converters test --json-file verdict.json` also writes the verdict as
+one JSON document (the terminal output is unchanged): the options, the
+`ecosystem` the tests ran in (commit, dirty and up-to-date state of every
+repository), one entry per document (outcome as displayed, `skipped_reason`,
+sources, and for a `changed` document the file holding its pytest output, its
+last lines and the `FAILED` tests), the `counts`, the entries without verdict
+and the `exit_status`. The output of the failed documents is kept in
+`verdict.output/<name>.txt`. No credential is written in it.
+
+```sh
+jejune converters validate --local-pdf-to-markdown --json-file verdict.json
+```
+
+`converters validate` is `converters test` with the images always built
+without cache, after a check of the ecosystem. The books are tested where you
+work on them: in `$JEJUNE_ROOT_DIR`, which it only reads, else in
+`.jejune/tmp`, where a missing book is cloned and a book is aligned on its
+remote HEAD. A book of `$JEJUNE_ROOT_DIR` strictly behind its remote refuses
+the validation (exit status 2, nothing is built): pull it, then validate
+again. Ahead, diverged and dirty books are valid, they are recorded in the
+JSON document (`result`, `preconditions`). Exit status: 0 validated, 1 a
+document failed, 2 refused.
+
 pdf-to-markdown is a repository registered with the ecosystem (by the `converters`
 component, and by the `convert` component when the document of `CONVERT_DOC_DIR` offers a
 `Convert/main.py`), like the documents of the catalog. Check where each repository comes from with

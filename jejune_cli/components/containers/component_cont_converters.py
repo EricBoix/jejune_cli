@@ -123,6 +123,16 @@ class CompConverters(ContComp):
     def image_source_summary(cls, image: str) -> str:
         """The sources *image* was built with, read from its labels (the default
         ones for an image without labels)."""
+        sources = cls.image_sources(image)
+        return (
+            f"document: {sources['document']}, "
+            f"pdf-to-markdown: {sources['pdf_to_markdown']}"
+        )
+
+    @classmethod
+    def image_sources(cls, image: str) -> dict[str, str]:
+        """The sources *image* was built with, read from its labels (the default
+        ones for an image without labels)."""
         inspected = subprocess.run(
             ["docker", "inspect", "--format", "{{json .Config.Labels}}", image],
             capture_output=True,
@@ -138,7 +148,7 @@ class CompConverters(ContComp):
             ConverterCommits.PDF_TO_MARKDOWN_SOURCE_LABEL,
             cls.DEFAULT_PDF_TO_MARKDOWN_SOURCE,
         )
-        return f"document: {document}, pdf-to-markdown: {pdf_to_markdown}"
+        return {"document": document, "pdf_to_markdown": pdf_to_markdown}
 
     def build(
         self,

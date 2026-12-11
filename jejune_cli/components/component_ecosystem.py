@@ -242,6 +242,54 @@ class CompEcosystem(ConfComp):
         except subprocess.CalledProcessError:
             return None
 
+    def snapshot(
+        self,
+        root_dir: Path | None,
+        states: list[RepositoryState],
+        doc_repos: list[tuple[str, RepoTier, str, bool]],
+        token_files: dict,
+        relations: dict[str, str] | None = None,
+    ) -> dict:
+        """What `ecosystem status` shows (the *states* of the components and the
+        *doc_repos* of the books), as plain data. *relations* tells, by book name,
+        where its clone stands relative to its remote (ahead, behind...): `up_to_date`
+        alone cannot tell. No path of a token file ends up in it."""
+        repositories = [
+            {
+                "name": state.name,
+                "kind": "component",
+                "location": state.location.tier,
+                "path": (
+                    str(state.location.local_path) if state.location.is_local else None
+                ),
+                "commit": state.commit,
+                "dirty": (state.commit or "").endswith(ConverterCommits.DIRTY_SUFFIX),
+                "up_to_date": state.up_to_date,
+                "remote_relation": None,
+            }
+            for state in states
+        ]
+        for name, tier, path_str, _has_manifest in doc_repos:
+            commit = self.short_head(Path(path_str))
+            repositories.append(
+                {
+                    "name": name,
+                    "kind": "book",
+                    "location": tier,
+                    "path": path_str,
+                    "commit": commit,
+                    "dirty": (commit or "").endswith(ConverterCommits.DIRTY_SUFFIX),
+                    "up_to_date": self.repo_up_to_date(
+                        Path(path_str), token_files.get(name)
+                    ),
+                    "remote_relation": (relations or {}).get(name),
+                }
+            )
+        return {
+            "root_dir": str(root_dir) if root_dir else None,
+            "repositories": repositories,
+        }
+
     def probe_remote(self, repository_url: str) -> tuple[bool, str | None]:
         """Can *repository_url* be reached and, if so, what is the short commit SHA
         of its remote HEAD (default branch)? Network call: authentication is

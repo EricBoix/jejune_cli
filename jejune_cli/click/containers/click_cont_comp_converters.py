@@ -10,6 +10,12 @@ from pathlib import Path
 
 import click
 
+from jejune_cli.components.catalog.component_catalog_file import CatalogFile
+from jejune_cli.components.containers.converter_gate import ConverterGate
+from jejune_cli.components.containers.converter_report import (
+    ConverterReport,
+    DocumentVerdict,
+)
 from jejune_cli.core._package_paths import CatalogConfig
 from jejune_cli.core.app_context import AppContext
 
@@ -47,15 +53,9 @@ class ConvertersOptions:
         return command
 
     @staticmethod
-    def sources(command):
+    def local_sources(command):
         for option in reversed(
             (
-                click.option(
-                    "--no-cache",
-                    is_flag=True,
-                    default=False,
-                    help="Bypass Docker layer cache.",
-                ),
                 click.option(
                     "--no-local-document",
                     is_flag=True,
@@ -74,6 +74,28 @@ class ConvertersOptions:
         ):
             command = option(command)
         return command
+
+    @staticmethod
+    def sources(command):
+        command = ConvertersOptions.local_sources(command)
+        return click.option(
+            "--no-cache",
+            is_flag=True,
+            default=False,
+            help="Bypass Docker layer cache.",
+        )(command)
+
+    @staticmethod
+    def json_file(command):
+        return click.option(
+            "--json-file",
+            "json_file",
+            default=None,
+            type=click.Path(dir_okay=False),
+            help="Write the verdict as a JSON document in this file (the output of "
+            "each failed document next to it, in <name>.output/). The terminal output "
+            "is unchanged.",
+        )(command)
 
 
 @click.group(short_help="Catalog converter image operations")
@@ -117,9 +139,143 @@ def converters_build(
     )
 
 
+class ConvertersTestRun:
+    """One run of the converter tests over the documents of a catalog selection:
+    prints the verdict of each document and collects them in a ConverterReport."""
+
+    COLORS = {
+        "unchanged": "green",
+        "changed": "red",
+        "build_failed": "red",
+        "image_not_found": "red",
+        "skipped": "yellow",
+    }
+    NAME_COLUMN_WIDTH = 42
+
+    def __init__(
+        self,
+        document_name,
+        catalog_file,
+        root_dir,
+        repo,
+        no_cache,
+        no_local_document,
+        local_pdf_to_markdown,
+        verbose,
+        with_debug_comments,
+    ) -> None:
+        self.catalog_file = catalog_file
+        self.root_dir = root_dir
+        self.no_cache = no_cache
+        self.local_documents = not no_local_document
+        self.local_pdf_to_markdown = local_pdf_to_markdown
+        self.verbose = verbose
+        self.with_debug_comments = with_debug_comments
+        self.app = click.get_current_context().find_object(AppContext)
+        self.collection = self.app.component_registry.get("catalog").collection
+        self.converters = self.app.component_registry.get("converters")
+        self.ecosystem = self.app.component_registry.get("ecosystem")
+        self.selection = self.collection.select(
+            catalog_file, document_name or repo, root_dir
+        )
+        self.report = ConverterReport(
+            options={
+                "no_cache": no_cache,
+                "local_document": self.local_documents,
+                "local_pdf_to_markdown": local_pdf_to_markdown,
+                "with_debug_comments": with_debug_comments,
+            },
+            ecosystem={},
+            catalog_entries=[document["name"] for document in self.selection.documents],
+        )
+
+    def snapshot(self, relations: dict[str, str] | None = None) -> dict:
+        """The ecosystem as `ecosystem status` shows it."""
+        role = self.app.role_registry.detect_role()
+        directories = self.selection.directories
+        states = self.ecosystem.repository_states(
+            self.app.role_registry.active_components(role), directories
+        )
+        doc_repos = (
+            [self.ecosystem.cwd_doc_repo()]
+            if self.app.role_registry.role_is_doc_steward_family(role)
+            else self.ecosystem.discover_doc_repos(directories)
+        )
+        catalog_path = CatalogFile.resolve_path()
+        token_files = (
+            CatalogFile(catalog_path).token_files() if catalog_path.is_file() else {}
+        )
+        return self.ecosystem.snapshot(
+            directories.root_dir, states, doc_repos, token_files, relations
+        )
+
+    def verdict(self, name, repo_dir, outcome, detail, output) -> DocumentVerdict:
+        tier = self.ecosystem.locate(name, self.selection.directories).tier
+        sources = None
+        if outcome in ("unchanged", "changed"):
+            image = self.converters.docker_image_name(
+                repo_dir, self.local_documents, self.local_pdf_to_markdown
+            )
+            sources = self.converters.image_sources(image)
+        return DocumentVerdict(
+            name=name,
+            outcome=outcome,
+            detail=detail,
+            location="local" if tier == "root" else "cloned",
+            sources=sources,
+            output=output,
+        )
+
+    def run(self, relations: dict[str, str] | None = None) -> ConverterReport:
+        for name, _url, repo_dir in self.collection.iter_documents(
+            self.selection.documents, self.selection.directories
+        ):
+            outcome, detail, verbose_output = self.converters.run_converter_test(
+                repo_dir,
+                name,
+                self.catalog_file,
+                self.root_dir,
+                self.no_cache,
+                self.local_documents,
+                self.local_pdf_to_markdown,
+                self.with_debug_comments,
+            )
+            self.report.documents.append(
+                self.verdict(name, repo_dir, outcome, detail, verbose_output)
+            )
+            label = click.style(
+                ConverterReport.spelling(outcome), fg=self.COLORS[outcome]
+            )
+            click.echo(f"  {name:<{self.NAME_COLUMN_WIDTH}}  {label}  {detail}")
+            if self.verbose and verbose_output:
+                for line in verbose_output.splitlines():
+                    click.echo(f"    {line}")
+        counts = self.report.counts()
+        click.echo()
+        click.echo(
+            f"  {counts['unchanged']} unchanged  "
+            f"{counts['changed']} changed  "
+            f"{counts['build_failed']} build-failed  "
+            f"{counts['image_not_found']} image-not-found  "
+            f"{counts['skipped']} skipped"
+        )
+        self.report.ecosystem = self.snapshot(relations)
+        return self.report
+
+    def finish(self, json_file) -> None:
+        """Write the JSON document (when asked) and exit with the status of the
+        report when it is not 0."""
+        if json_file:
+            self.report.write(Path(json_file))
+        status = self.report.exit_status()
+        if status:
+            sys.exit(status)
+
+
 @click.command("test")
 @ConvertersOptions.catalog_selection
 @ConvertersOptions.sources
+@ConvertersOptions.json_file
 @click.option("--verbose", is_flag=True, default=False, help="Show full docker output.")
 @click.option(
     "--with-debug-comments/--without-debug-comments",
@@ -136,6 +292,7 @@ def converters_test(
     no_cache,
     no_local_document,
     local_pdf_to_markdown,
+    json_file,
     verbose,
     with_debug_comments,
 ):
@@ -154,59 +311,85 @@ def converters_test(
     build-failed    — image did not build
     image-not-found — image still absent after its build
     skipped         — no DockerContext in this repo
+
+    --json-file PATH also writes the verdict as one JSON document: the options,
+    the ecosystem (commit and state of every repository) the tests ran in, one
+    entry per document, the counts and the exit status.
     """
-    local_documents = not no_local_document
-    app = click.get_current_context().find_object(AppContext)
-    collection = app.component_registry.get("catalog").collection
-    converters_comp = app.component_registry.get("converters")
-    selection = collection.select(catalog_file, document_name or repo, root_dir)
-
-    counts = {
-        "unchanged": 0,
-        "changed": 0,
-        "build_failed": 0,
-        "image_not_found": 0,
-        "skipped": 0,
-    }
-    _COLORS = {
-        "unchanged": "green",
-        "changed": "red",
-        "build_failed": "red",
-        "image_not_found": "red",
-        "skipped": "yellow",
-    }
-    col = 42
-
-    for name, _url, repo_dir in collection.iter_documents(
-        selection.documents, selection.directories
-    ):
-        outcome, detail, verbose_output = converters_comp.run_converter_test(
-            repo_dir,
-            name,
-            catalog_file,
-            root_dir,
-            no_cache,
-            local_documents,
-            local_pdf_to_markdown,
-            with_debug_comments,
-        )
-        counts[outcome] += 1
-        label = click.style(outcome.replace("_", "-"), fg=_COLORS[outcome])
-        click.echo(f"  {name:<{col}}  {label}  {detail}")
-        if verbose and verbose_output:
-            for line in verbose_output.splitlines():
-                click.echo(f"    {line}")
-
-    click.echo()
-    click.echo(
-        f"  {counts['unchanged']} unchanged  "
-        f"{counts['changed']} changed  "
-        f"{counts['build_failed']} build-failed  "
-        f"{counts['image_not_found']} image-not-found  "
-        f"{counts['skipped']} skipped"
+    test_run = ConvertersTestRun(
+        document_name,
+        catalog_file,
+        root_dir,
+        repo,
+        no_cache,
+        no_local_document,
+        local_pdf_to_markdown,
+        verbose,
+        with_debug_comments,
     )
-    if counts["changed"] or counts["build_failed"] or counts["image_not_found"]:
-        sys.exit(1)
+    test_run.run()
+    test_run.finish(json_file)
+
+
+@click.command("validate")
+@ConvertersOptions.catalog_selection
+@ConvertersOptions.local_sources
+@ConvertersOptions.json_file
+@click.option("--verbose", is_flag=True, default=False, help="Show full docker output.")
+@click.option(
+    "--with-debug-comments/--without-debug-comments",
+    default=True,
+    help="Same as `converters test`.",
+)
+def converters_validate(
+    document_name,
+    catalog_file,
+    root_dir,
+    repo,
+    no_local_document,
+    local_pdf_to_markdown,
+    json_file,
+    verbose,
+    with_debug_comments,
+):
+    """Check the ecosystem, then build (without cache) and test the converters.
+
+    Same options as `converters test`, but the images are always built without
+    cache and the ecosystem is checked first. The books are tested where you work
+    on them: in JEJUNE_ROOT_DIR, which is only read here; else in .jejune/tmp, where
+    a missing book is cloned and a book is aligned on its remote HEAD.
+
+    A book of JEJUNE_ROOT_DIR strictly behind its remote refuses the validation
+    (exit status 2, nothing is built): pull it, then validate again. Ahead,
+    diverged and dirty books are valid: they are recorded in the JSON document.
+
+    Exit status: 0 validated, 1 a document failed, 2 refused.
+    """
+    test_run = ConvertersTestRun(
+        document_name,
+        catalog_file,
+        root_dir,
+        repo,
+        True,
+        no_local_document,
+        local_pdf_to_markdown,
+        verbose,
+        with_debug_comments,
+    )
+    gate = ConverterGate(
+        test_run.ecosystem,
+        test_run.app.component_registry.get("catalog").updater,
+    ).check(test_run.selection)
+    for finding in gate.findings:
+        mark = click.style("refused", fg="red") if finding["refusal"] else "note"
+        click.echo(f"  {mark}  {finding['repository'] or '-'}  {finding['detail']}")
+    test_run.report.preconditions = gate.findings
+    if gate.refused:
+        test_run.report.refuse(gate.findings)
+        test_run.report.ecosystem = test_run.snapshot(gate.relations)
+    else:
+        test_run.run(gate.relations)
+    test_run.finish(json_file)
 
 
 @click.command(
@@ -328,3 +511,4 @@ def converters_run(
 converters.add_command(converters_build, "build")
 converters.add_command(converters_run, "run")
 converters.add_command(converters_test, "test")
+converters.add_command(converters_validate, "validate")

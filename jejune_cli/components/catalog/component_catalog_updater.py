@@ -90,16 +90,31 @@ class CatalogUpdater:
                 "skipped",
                 "found in JEJUNE_ROOT_DIR: update it with git there",
             )
+        return self.sync_tmp_clone(entry, directories, deploy_dir)
+
+    def sync_tmp_clone(
+        self,
+        entry: CatalogDocument,
+        directories: EcosystemDirectories,
+        deploy_dir: Path | None = None,
+    ) -> UpdateOutcome:
+        """Clone *entry* in .jejune/tmp/ when it is not there, else align it on the
+        remote HEAD. Only .jejune/tmp/ is looked at (a clone in JEJUNE_ROOT_DIR is
+        neither read nor written): the managed copy is brought up to date even when
+        the book is also in JEJUNE_ROOT_DIR."""
         try:
             entry.resolve_credentials(self._git_access)
         except ValueError as exc:
             return UpdateOutcome(entry.name, "failed", f"git-access: {exc}")
         token_file = entry.effective_token_file
+        tmp_clone = (
+            directories.tmp_dir / entry.name
+            if directories.tmp_dir is not None
+            else None
+        )
         try:
-            if location.tier == "tmp":
-                was_updated = self._ecosystem.update_tmp_repo(
-                    location.local_path, token_file
-                )
+            if tmp_clone is not None and tmp_clone.exists():
+                was_updated = self._ecosystem.update_tmp_repo(tmp_clone, token_file)
                 return UpdateOutcome(
                     entry.name, "updated" if was_updated else "up-to-date"
                 )

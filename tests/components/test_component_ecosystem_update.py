@@ -6,6 +6,7 @@ import pytest
 
 from jejune_cli.components.catalog.component_catalog import CompCatalog
 from jejune_cli.components.catalog.component_catalog_collection import CatalogCollection
+from jejune_cli.components.catalog.component_catalog_document import CatalogDocument
 from jejune_cli.components.component_ecosystem import (
     CompEcosystem,
     EcosystemDirectories,
@@ -217,3 +218,44 @@ def test_select_keeps_one_repository_or_fails(ecosystem, tmp_path, monkeypatch):
     ]
     with pytest.raises(click.ClickException, match="not found in catalog"):
         collection.select(str(catalog_path), "unknown")
+
+
+@pytest.fixture
+def book_in_root_dir(ecosystem, tmp_path, monkeypatch):
+    """The book jejune_doc_Public is in JEJUNE_ROOT_DIR and (or not) in .jejune/tmp."""
+    root_dir = tmp_path / "root"
+    (root_dir / "jejune_doc_Public").mkdir(parents=True)
+    monkeypatch.setenv("JEJUNE_ROOT_DIR", str(root_dir))
+    entry = CatalogDocument.from_mapping(
+        {"name": "jejune_doc_Public", "url": PUBLIC_URL, "public": True}
+    )
+    return entry, ecosystem.resolve_dirs(tmp_path)
+
+
+def test_update_skips_a_book_found_in_the_root_dir(
+    ecosystem, catalog, book_in_root_dir, tmp_path
+):
+    entry, directories = book_in_root_dir
+    outcome = catalog.updater.update_catalog_entry(entry, directories, tmp_path)
+    assert outcome.status == "skipped"
+    assert ecosystem.cloned == [] and ecosystem.updated == []
+
+
+def test_sync_clones_in_tmp_a_book_found_only_in_the_root_dir(
+    ecosystem, catalog, book_in_root_dir, tmp_path
+):
+    entry, directories = book_in_root_dir
+    outcome = catalog.updater.sync_tmp_clone(entry, directories, tmp_path)
+    assert outcome.status == "cloned"
+    assert ecosystem.cloned == [(PUBLIC_URL, "jejune_doc_Public", None)]
+
+
+def test_sync_aligns_the_tmp_copy_of_a_book_also_in_the_root_dir(
+    ecosystem, catalog, book_in_root_dir, tmp_path
+):
+    entry, _ = book_in_root_dir
+    (tmp_path / ".jejune" / "tmp" / "jejune_doc_Public").mkdir(parents=True)
+    directories = ecosystem.resolve_dirs(tmp_path)
+    outcome = catalog.updater.sync_tmp_clone(entry, directories, tmp_path)
+    assert outcome.status == "updated"
+    assert ecosystem.updated == [("jejune_doc_Public", None)]
