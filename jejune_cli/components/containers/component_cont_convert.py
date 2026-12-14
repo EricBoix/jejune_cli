@@ -139,11 +139,19 @@ class CompConvert(ContComp):
         local_documents: bool = True,
         local_pdf_to_markdown: bool = False,
     ) -> None:
-        if self.configuration.check()[0] != "ok":
-            return
+        status, message, hint = self.configuration.check()
+        if status != "ok":
+            raise ValueError(
+                f"Cannot build the converter image, configuration is {status}: "
+                f"{message}" + (f"\nHint: {hint}" if hint else "")
+            )
         doc_dir = CompConvert._doc_dir()
         if not doc_dir:
-            raise ValueError("CONVERT_DOC_DIR is not set")
+            raise ValueError(
+                "CONVERT_DOC_DIR is not set.\n"
+                "Hint: set CONVERT_DOC_DIR in .jejune/env-config (the sources "
+                "of the document are needed to build the image)."
+            )
         if doc_dir.is_file():
             dockerfile = doc_dir.resolve()
             context = dockerfile.parent.parent

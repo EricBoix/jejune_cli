@@ -67,7 +67,7 @@ def build_component(tmp_path):
             git_access=SimpleNamespace(credentials_file=no_credentials),
         ),
     )
-    component.configuration.check = lambda: ("ok", "")
+    component.configuration.check = lambda: ("ok", "", "")
     return component
 
 
