@@ -251,8 +251,9 @@ class CompEcosystem(ConfComp):
         relations: dict[str, str] | None = None,
     ) -> dict:
         """What `ecosystem status` shows (the *states* of the components and the
-        *doc_repos* of the books), as plain data. *relations* tells, by book name,
-        where its clone stands relative to its remote (ahead, behind...): `up_to_date`
+        *doc_repos* of the books), as plain data. *relations* tells, by repository
+        name (books and the component under test), where its clone stands relative to
+        its remote (ahead, behind...): `up_to_date`
         alone cannot tell. Paths are absolute. No path of a token file ends up in it."""
         repositories = [
             {
@@ -267,7 +268,7 @@ class CompEcosystem(ConfComp):
                 "commit": state.commit,
                 "dirty": (state.commit or "").endswith(ConverterCommits.DIRTY_SUFFIX),
                 "up_to_date": state.up_to_date,
-                "remote_relation": None,
+                "remote_relation": (relations or {}).get(state.name),
             }
             for state in states
         ]

@@ -93,8 +93,11 @@ work on them: in `$JEJUNE_ROOT_DIR`, which it only reads, else in
 remote HEAD. A book of `$JEJUNE_ROOT_DIR` strictly behind its remote refuses
 the validation (exit status 2, nothing is built): pull it, then validate
 again. Ahead, diverged and dirty books are valid, they are recorded in the
-JSON document (`result`, `preconditions`). Exit status: 0 validated, 1 a
-document failed, 2 refused.
+JSON document (`result`, `preconditions`). pdf-to-markdown, the code under
+test, is compared the same way when it is in `$JEJUNE_ROOT_DIR` (a clone of its
+public repository is kept in `.jejune/tmp`): its `remote_relation` is recorded,
+behind included, and never refuses the validation. Exit status: 0 validated, 1
+a document failed, 2 refused.
 
 pdf-to-markdown is a repository registered with the ecosystem (by the `converters`
 component, and by the `convert` component when the document of `CONVERT_DOC_DIR` offers a

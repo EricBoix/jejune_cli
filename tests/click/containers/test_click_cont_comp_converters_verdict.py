@@ -15,7 +15,14 @@ PYTEST_OUTPUT = "FAILED tests/test_reference.py::test_page_3 - AssertionError\n1
 class FakeApplication:
     """The registry of the components `converters test` and `validate` use."""
 
-    def __init__(self, tmp_path, root_dir, outcomes, sync_status="up-to-date"):
+    def __init__(
+        self,
+        tmp_path,
+        root_dir,
+        outcomes,
+        sync_status="up-to-date",
+        component_tier="root",
+    ):
         self.tests_run = []
         self.synced = []
         self.unshallowed = []
@@ -58,6 +65,9 @@ class FakeApplication:
                 collection=collection,
                 updater=SimpleNamespace(sync_tmp_clone=sync_tmp_clone),
             ),
+            "git-server": SimpleNamespace(
+                remote_git_url=lambda name: f"https://example.org/{name}.git"
+            ),
             "converters": SimpleNamespace(
                 run_converter_test=run_converter_test,
                 docker_image_name=lambda *arguments: "jejune:convert_X",
@@ -68,7 +78,8 @@ class FakeApplication:
             ),
             "ecosystem": SimpleNamespace(
                 locate=lambda name, directories: SimpleNamespace(
-                    tier="root", local_path=tmp_path / name
+                    tier=component_tier if name == "pdf-to-markdown" else "root",
+                    local_path=tmp_path / name,
                 ),
                 resolve_dirs=lambda: SimpleNamespace(tmp_dir=tmp_path / "tmp"),
                 unshallow=lambda path, token_file=None: self.unshallowed.append(
@@ -169,7 +180,10 @@ def test_validate_refuses_a_book_strictly_behind_and_builds_nothing(
     assert written["documents"] == []
     assert written["coverage"] == {"entries_without_verdict": ["jejune_doc_A"]}
     assert written["preconditions"][0]["kind"] == ConverterGate.BEHIND
-    assert application.snapshot_relations == {"jejune_doc_A": "behind"}
+    assert application.snapshot_relations == {
+        "jejune_doc_A": "behind",
+        "pdf-to-markdown": "behind",
+    }
 
 
 @pytest.mark.parametrize(
@@ -192,11 +206,14 @@ def test_validate_tests_an_ahead_or_diverged_book_without_cache(
     assert result.exit_code == 0, result.output
     # run_converter_test(repo_dir, name, catalog_file, root_dir, no_cache, ...)
     assert application.tests_run[0][1][2] is True
-    assert application.synced == ["jejune_doc_A"]
+    assert application.synced == ["jejune_doc_A", "pdf-to-markdown"]
     written = json.loads(json_file.read_text())
     assert written["result"] == "validated"
     assert written["options"]["no_cache"] is True
-    assert application.snapshot_relations == {"jejune_doc_A": relation}
+    assert application.snapshot_relations == {
+        "jejune_doc_A": relation,
+        "pdf-to-markdown": relation,
+    }
 
 
 def test_validate_records_a_book_cloned_in_tmp(tmp_path, monkeypatch):
@@ -218,8 +235,12 @@ def test_validate_records_a_book_cloned_in_tmp(tmp_path, monkeypatch):
     )
     assert result.exit_code == 0, result.output
     findings = json.loads(json_file.read_text())["preconditions"]
-    assert [(finding["kind"], finding["refusal"]) for finding in findings] == [
-        (ConverterGate.CLONED, False)
+    assert [
+        (finding["kind"], finding["repository"], finding["refusal"])
+        for finding in findings
+    ] == [
+        (ConverterGate.CLONED, "jejune_doc_A", False),
+        (ConverterGate.CLONED, "pdf-to-markdown", False),
     ]
 
 
@@ -252,4 +273,80 @@ def test_validate_fetches_the_history_of_a_private_book_with_its_access_key(
     )
     result = invoke(click_cont_comp_converters.converters_validate, application)
     assert result.exit_code == 0, result.output
-    assert application.unshallowed == [("jejune_doc_A", "jejune_doc_A.access_keys")]
+    assert application.unshallowed == [
+        ("jejune_doc_A", "jejune_doc_A.access_keys"),
+        ("pdf-to-markdown", None),
+    ]
+
+
+def test_validate_records_the_relation_of_the_component_and_never_refuses_on_it(
+    tmp_path, monkeypatch
+):
+    """The book is in sync, the component is behind: the validation goes on."""
+
+    def relation_of(work_clone, remote_clone):
+        if work_clone.name == "pdf-to-markdown":
+            return RepositoryRelation.BEHIND
+        return RepositoryRelation.IN_SYNC
+
+    monkeypatch.setattr(RepositoryRelation, "between", relation_of)
+    application = FakeApplication(
+        tmp_path, tmp_path, {"jejune_doc_A": ("unchanged", "tests passed", "")}
+    )
+    json_file = tmp_path / "verdict.json"
+    result = invoke(
+        click_cont_comp_converters.converters_validate,
+        application,
+        "--json-file",
+        str(json_file),
+    )
+    assert result.exit_code == 0, result.output
+    assert application.synced == ["jejune_doc_A", "pdf-to-markdown"]
+    written = json.loads(json_file.read_text())
+    assert written["result"] == "validated"
+    assert all(not finding["refusal"] for finding in written["preconditions"])
+    assert application.snapshot_relations == {
+        "jejune_doc_A": RepositoryRelation.IN_SYNC,
+        "pdf-to-markdown": RepositoryRelation.BEHIND,
+    }
+
+
+def test_validate_clones_nothing_for_a_component_outside_the_root_dir(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(
+        RepositoryRelation, "between", lambda work, remote: RepositoryRelation.IN_SYNC
+    )
+    application = FakeApplication(
+        tmp_path,
+        tmp_path,
+        {"jejune_doc_A": ("unchanged", "tests passed", "")},
+        component_tier="tmp",
+    )
+    result = invoke(click_cont_comp_converters.converters_validate, application)
+    assert result.exit_code == 0, result.output
+    assert application.synced == ["jejune_doc_A"]
+    assert application.snapshot_relations == {"jejune_doc_A": "in-sync"}
+
+
+def test_validate_only_notes_a_component_that_cannot_be_compared(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        RepositoryRelation, "between", lambda work, remote: RepositoryRelation.IN_SYNC
+    )
+    application = FakeApplication(
+        tmp_path,
+        tmp_path,
+        {"jejune_doc_A": ("unchanged", "tests passed", "")},
+        sync_status="failed",
+    )
+    json_file = tmp_path / "verdict.json"
+    result = invoke(
+        click_cont_comp_converters.converters_validate,
+        application,
+        "--json-file",
+        str(json_file),
+    )
+    assert result.exit_code == 2, result.output
+    findings = json.loads(json_file.read_text())["preconditions"]
+    refusals = {finding["repository"]: finding["refusal"] for finding in findings}
+    assert refusals == {"jejune_doc_A": True, "pdf-to-markdown": False}

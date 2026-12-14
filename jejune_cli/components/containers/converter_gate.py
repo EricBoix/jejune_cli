@@ -75,22 +75,7 @@ class ConverterGate:
         return result
 
     def check_book(self, entry, directories, result: GateResult) -> None:
-        work_location = self._ecosystem.locate(entry.name, directories)
-        outcome = self._updater.sync_tmp_clone(entry, directories)
-        if outcome.status == "failed":
-            result.add(self.SYNC_FAILED, entry.name, outcome.message, True)
-            return
-        if outcome.status == "cloned":
-            result.add(self.CLONED, entry.name, "cloned in .jejune/tmp", False)
-        elif outcome.status == "updated":
-            result.add(self.REALIGNED, entry.name, "aligned on the remote HEAD", False)
-        if work_location.tier != "root":
-            return
-        tmp_clone = self._ecosystem.resolve_dirs().tmp_dir / entry.name
-        # The entry holds the access key of a private book once sync_tmp_clone ran
-        self._ecosystem.unshallow(tmp_clone, entry.effective_token_file)
-        relation = RepositoryRelation.between(work_location.local_path, tmp_clone)
-        result.relations[entry.name] = relation
+        relation = self.relate(entry, directories, result, failure_refuses=True)
         if relation == RepositoryRelation.BEHIND:
             result.add(
                 self.BEHIND,
@@ -98,3 +83,46 @@ class ConverterGate:
                 "behind its remote: pull it in JEJUNE_ROOT_DIR, then validate again",
                 True,
             )
+
+    def check_component(
+        self, name: str, url: str, directories, result: GateResult
+    ) -> None:
+        """Record where the component under test (public repository *url*) stands
+        relative to its remote, when it is in JEJUNE_ROOT_DIR. It is the code under
+        test: whatever the relation (behind included) or a failure to compare, it
+        never refuses the validation. Nothing is cloned when the component is not in
+        JEJUNE_ROOT_DIR: there is nothing to compare."""
+        if directories.root_dir is None:
+            return
+        if self._ecosystem.locate(name, directories).tier != "root":
+            return
+        self.relate(
+            CatalogDocument(name=name, url=url),
+            directories,
+            result,
+            failure_refuses=False,
+        )
+
+    def relate(
+        self, entry, directories, result: GateResult, failure_refuses: bool
+    ) -> str | None:
+        """Clone or align *entry* in .jejune/tmp, then record in *result* how its
+        clone of JEJUNE_ROOT_DIR stands relative to it. Returns that relation (None
+        when the sync failed or the clone is not in JEJUNE_ROOT_DIR)."""
+        work_location = self._ecosystem.locate(entry.name, directories)
+        outcome = self._updater.sync_tmp_clone(entry, directories)
+        if outcome.status == "failed":
+            result.add(self.SYNC_FAILED, entry.name, outcome.message, failure_refuses)
+            return None
+        if outcome.status == "cloned":
+            result.add(self.CLONED, entry.name, "cloned in .jejune/tmp", False)
+        elif outcome.status == "updated":
+            result.add(self.REALIGNED, entry.name, "aligned on the remote HEAD", False)
+        if work_location.tier != "root":
+            return None
+        tmp_clone = self._ecosystem.resolve_dirs().tmp_dir / entry.name
+        # The entry holds the access key of a private book once sync_tmp_clone ran
+        self._ecosystem.unshallow(tmp_clone, entry.effective_token_file)
+        relation = RepositoryRelation.between(work_location.local_path, tmp_clone)
+        result.relations[entry.name] = relation
+        return relation

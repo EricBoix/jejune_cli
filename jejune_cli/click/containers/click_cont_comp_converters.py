@@ -16,7 +16,7 @@ from jejune_cli.components.containers.converter_report import (
     ConverterReport,
     DocumentVerdict,
 )
-from jejune_cli.core._package_paths import CatalogConfig
+from jejune_cli.core._package_paths import CatalogConfig, PdfToMarkdownConfig
 from jejune_cli.core.app_context import AppContext
 
 
@@ -376,10 +376,19 @@ def converters_validate(
         verbose,
         with_debug_comments,
     )
-    gate = ConverterGate(
+    converter_gate = ConverterGate(
         test_run.ecosystem,
         test_run.app.component_registry.get("catalog").updater,
-    ).check(test_run.selection)
+    )
+    gate = converter_gate.check(test_run.selection)
+    converter_gate.check_component(
+        PdfToMarkdownConfig.REPO_NAME,
+        test_run.app.component_registry.get("git-server").remote_git_url(
+            PdfToMarkdownConfig.REPO_NAME
+        ),
+        test_run.selection.directories,
+        gate,
+    )
     for finding in gate.findings:
         mark = click.style("refused", fg="red") if finding["refusal"] else "note"
         click.echo(f"  {mark}  {finding['repository'] or '-'}  {finding['detail']}")
