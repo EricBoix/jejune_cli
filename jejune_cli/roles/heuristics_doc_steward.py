@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from jejune_cli.core.component_containerized import ContComp
 from jejune_cli.core.component_registry import ComponentRegistry
 from jejune_cli.roles.heuristic_step import ComponentCondition, HeuristicStep
@@ -88,6 +90,26 @@ def register_heuristics(
             label="Visualize the graph with neo4j UI",
             command="open http://localhost:7474 in a browser",
             conditions=[_neo4j_running, _neo4j_not_empty],
+        ),
+        roles={"doc-steward"},
+    )
+
+    def _convert_image_built() -> bool:
+        return component_registry.get("convert").is_built()
+
+    def _converted_directory_exists() -> bool:
+        # ./converted is the default --output-dir of `jejune convert run`
+        return Path("converted").is_dir()
+
+    registry.register(
+        HeuristicStep(
+            label="Convert the document with `jejune convert run`",
+            command="jejune convert run",
+            conditions=[
+                ComponentCondition("convert", component_registry),
+                _convert_image_built,
+            ],
+            anti_conditions=[_converted_directory_exists],
         ),
         roles={"doc-steward"},
     )
