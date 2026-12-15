@@ -106,3 +106,30 @@ def test_probe_reports_timeout(git_access, catalog_path, monkeypatch):
 def test_local_check_says_well_formed_not_valid(git_access, catalog_path):
     message = CatalogAccessChecker(git_access, catalog_path).run()[1][2]
     assert "is well-formed" in message
+
+
+def test_checker_reads_private_sibling_and_locates_its_entries(
+    git_access, catalog_path, token_file
+):
+    private_path = catalog_path.parent / "catalog-private.yaml"
+    private_path.write_text(
+        "documents:\n"
+        "  - name: jejune_doc_Secret\n"
+        f"    url: {PRIVATE_URL}Secret\n"
+        "    public: false\n"
+        f"    token_file: {token_file}\n"
+    )
+    rows = CatalogAccessChecker(git_access, catalog_path).run()
+    assert [status for status, _, _ in rows] == ["ok", "ok", "ok"]
+    assert rows[2][1] == f"{private_path}:5"  # the `token_file` key
+    assert "jejune_doc_Secret" in rows[2][2]
+
+
+def test_checker_reports_name_used_in_both_files(git_access, catalog_path):
+    (catalog_path.parent / "catalog-private.yaml").write_text(
+        f"documents:\n  - {{name: jejune_doc_Public, url: {PUBLIC_URL}}}\n"
+    )
+    rows = CatalogAccessChecker(git_access, catalog_path).run()
+    assert len(rows) == 1
+    assert rows[0][0] == "error"
+    assert "duplicate name `jejune_doc_Public`" in rows[0][2]

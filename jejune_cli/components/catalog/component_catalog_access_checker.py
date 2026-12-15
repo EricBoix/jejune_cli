@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 import yaml
 
 from jejune_cli.components.catalog.component_catalog_document import CatalogDocument
+from jejune_cli.components.catalog.component_catalog_file import CatalogFile
 
 
 class TokenSource(Protocol):
@@ -44,25 +45,56 @@ class CatalogAccessChecker:
         self._comp = comp
         self._catalog_path = catalog_path
         self._key_lines: dict[tuple[int, str], int] = {}
+        # Entries are numbered across the catalog and its private sibling:
+        # this tells which file an entry number belongs to.
+        self._index_paths: dict[int, Path] = {}
 
     def _load_documents(self) -> tuple[list, list[tuple[str, str, str]]]:
         """Return (documents, error_rows): error_rows is not empty when the
-        catalog cannot be read, in which case documents is empty."""
+        catalog cannot be read, in which case documents is empty.
+
+        The documents of the private sibling (when present) follow those of the
+        catalog; a name used twice is an error."""
         if not self._catalog_path.is_file():
             return [], [("error", str(self._catalog_path), "catalog file not found")]
-        text = self._catalog_path.read_text()
+        self._key_lines.clear()
+        self._index_paths.clear()
+        documents: list = []
+        origins: dict[str, Path] = {}
+        for path in CatalogFile(self._catalog_path).source_paths():
+            file_documents, error_rows = self._load_file_documents(path, len(documents))
+            if error_rows:
+                return [], error_rows
+            for offset, item in enumerate(file_documents, len(documents) + 1):
+                self._index_paths[offset] = path
+                name = item.get("name") if isinstance(item, dict) else None
+                if name in origins:
+                    return [], [
+                        (
+                            "error",
+                            self._location(offset, "name"),
+                            f"duplicate name `{name}`, also in {origins[name].name}",
+                        )
+                    ]
+                if name:
+                    origins[name] = path
+            documents.extend(file_documents)
+        return documents, []
+
+    def _load_file_documents(
+        self, path: Path, index_offset: int
+    ) -> tuple[list, list[tuple[str, str, str]]]:
+        text = path.read_text()
         try:
             data = yaml.safe_load(text) or {}
-            self._index_key_lines(yaml.compose(text))
+            self._index_key_lines(yaml.compose(text), index_offset)
         except yaml.YAMLError as exc:
             mark = getattr(exc, "problem_mark", None)
-            where = f"{self._catalog_path}:{mark.line + 1}" if mark else ""
-            return [], [
-                ("error", where or str(self._catalog_path), f"invalid YAML: {exc}")
-            ]
+            where = f"{path}:{mark.line + 1}" if mark else ""
+            return [], [("error", where or str(path), f"invalid YAML: {exc}")]
         documents = data.get("documents", []) if isinstance(data, dict) else None
         if not isinstance(documents, list):
-            return [], [("error", str(self._catalog_path), "no `documents` list")]
+            return [], [("error", str(path), "no `documents` list")]
         return documents, []
 
     def run(self) -> list[tuple[str, str, str]]:
@@ -136,8 +168,9 @@ class CatalogAccessChecker:
             f"`{name}` not reachable: wrong url or no access ({url})",
         )
 
-    def _index_key_lines(self, root) -> None:
-        """Record the 1-based line of each key of each entry of `documents`."""
+    def _index_key_lines(self, root, index_offset: int = 0) -> None:
+        """Record the 1-based line of each key of each entry of `documents`;
+        entries are numbered from index_offset + 1."""
         if not isinstance(root, yaml.MappingNode):
             return
         for key_node, value_node in root.value:
@@ -145,7 +178,7 @@ class CatalogAccessChecker:
                 value_node, yaml.SequenceNode
             ):
                 continue
-            for index, entry in enumerate(value_node.value, 1):
+            for index, entry in enumerate(value_node.value, index_offset + 1):
                 if not isinstance(entry, yaml.MappingNode):
                     continue
                 self._key_lines[(index, "")] = entry.start_mark.line + 1
@@ -156,7 +189,8 @@ class CatalogAccessChecker:
 
     def _location(self, index: int, key: str = "") -> str:
         line = self._key_lines.get((index, key)) or self._key_lines.get((index, ""))
-        return f"{self._catalog_path}:{line}" if line else str(self._catalog_path)
+        path = self._index_paths.get(index, self._catalog_path)
+        return f"{path}:{line}" if line else str(path)
 
     def _check_document(self, index: int, document) -> list[tuple[str, str, str]]:
         if not isinstance(document, dict) or "url" not in document:

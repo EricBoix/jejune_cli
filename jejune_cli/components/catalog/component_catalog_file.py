@@ -23,18 +23,54 @@ class CatalogFile:
             or Path.cwd() / cls.DEFAULT_FILE_NAME
         )
 
+    # Optional sibling of the catalog, to be gitignored: it holds the entries
+    # (typically private repositories) that must not be published.
+    PRIVATE_FILE_NAME = "catalog-private.yaml"
+
+    @classmethod
+    def private_sibling(cls, path: Path) -> Path | None:
+        """The catalog-private.yaml next to *path*; None when there is none."""
+        sibling = path.parent / cls.PRIVATE_FILE_NAME
+        if sibling == path or not sibling.is_file():
+            return None
+        return sibling
+
     def __init__(self, path: Path) -> None:
         self._path = path
 
-    def raw_documents(self) -> list:
-        """The items of `documents`, as written; ValueError when unreadable."""
+    def source_paths(self) -> list[Path]:
+        """The files making the catalog: the catalog, then its private sibling."""
+        private_path = self.private_sibling(self._path)
+        return [self._path] + ([private_path] if private_path else [])
+
+    @staticmethod
+    def _read_documents(path: Path) -> list:
         try:
-            data = yaml.safe_load(self._path.read_text()) or {}
+            data = yaml.safe_load(path.read_text()) or {}
         except yaml.YAMLError as exc:
             raise ValueError(f"invalid YAML: {exc}") from exc
         documents = data.get("documents") if isinstance(data, dict) else None
         if not isinstance(documents, list):
             raise ValueError("no `documents` list")
+        return documents
+
+    def raw_documents(self) -> list:
+        """The items of `documents`, as written, of the catalog followed by those
+        of its private sibling; ValueError when unreadable or when a name is
+        used twice."""
+        documents: list = []
+        origins: dict[str, Path] = {}
+        for path in self.source_paths():
+            for item in self._read_documents(path):
+                name = item.get("name") if isinstance(item, dict) else None
+                if name in origins:
+                    raise ValueError(
+                        f"duplicate name `{name}` in {origins[name].name} "
+                        f"and {path.name}"
+                    )
+                if name:
+                    origins[name] = path
+                documents.append(item)
         return documents
 
     def documents(self) -> list[CatalogDocument]:

@@ -407,6 +407,22 @@ The same warning as `list` tells when the image is older than the document.
 Catalog Curator commands operate across a catalog of repositories.
 They are shown in `--help` when `catalog.yaml` is detected in a git repository whose remote is `jejune_catalog`.
 
+### Keeping some entries private: `catalog-private.yaml`
+
+Every command that reads `catalog.yaml` also reads `catalog-private.yaml`
+when it sits in the same directory (also when the catalog is chosen with
+`--catalog` or `JEJUNE_CATALOG`). It has the same layout (a `documents` list),
+and its entries are added after those of `catalog.yaml`.
+
+Commit `catalog.yaml` and add `catalog-private.yaml` to your `.gitignore`:
+the location of the repositories it lists, and their `token_file`, then stay
+off the public repository. `jejune` does not edit `.gitignore` for you.
+
+- A `name` used in both files is an error.
+- An entry can be moved from one file to the other as is: `token_file` is
+  resolved the same way wherever the entry is declared.
+- `jejune` reports the file and line of an entry when it complains about it.
+
 ---
 
 ## Deployer commands

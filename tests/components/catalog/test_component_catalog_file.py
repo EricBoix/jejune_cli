@@ -67,3 +67,38 @@ def test_resolve_path_prefers_option_then_environment_then_cwd(tmp_path, monkeyp
     assert (
         CatalogFile.resolve_path(tmp_path / "option.yaml") == tmp_path / "option.yaml"
     )
+
+
+def test_private_sibling_documents_follow_the_catalog_ones(tmp_path):
+    catalog_path = write_catalog(
+        tmp_path, "documents:\n  - {name: a, url: https://h/a.git}\n"
+    )
+    (tmp_path / CatalogFile.PRIVATE_FILE_NAME).write_text(
+        "documents:\n"
+        "  - {name: b, url: https://h/b.git, public: false, token_file: ~/key}\n"
+    )
+    catalog = CatalogFile(catalog_path)
+    assert catalog.names() == ["a", "b"]
+    assert catalog.token_files() == {"b": "~/key"}
+    assert catalog.source_paths() == [
+        catalog_path,
+        tmp_path / CatalogFile.PRIVATE_FILE_NAME,
+    ]
+
+
+def test_without_private_sibling_only_the_catalog_is_read(tmp_path):
+    catalog_path = write_catalog(
+        tmp_path, "documents:\n  - {name: a, url: https://h/a.git}\n"
+    )
+    assert CatalogFile(catalog_path).source_paths() == [catalog_path]
+
+
+def test_name_used_in_both_files_is_an_error(tmp_path):
+    catalog_path = write_catalog(
+        tmp_path, "documents:\n  - {name: a, url: https://h/a.git}\n"
+    )
+    (tmp_path / CatalogFile.PRIVATE_FILE_NAME).write_text(
+        "documents:\n  - {name: a, url: https://h/other.git}\n"
+    )
+    with pytest.raises(ValueError, match="duplicate name `a`"):
+        CatalogFile(catalog_path).raw_documents()
