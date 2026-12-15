@@ -103,7 +103,7 @@ def register_heuristics(
 
     registry.register(
         HeuristicStep(
-            label="Convert the document with `jejune convert run`",
+            label="Convert the document",
             command="jejune convert run",
             conditions=[
                 ComponentCondition("convert", component_registry),
